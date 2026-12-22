@@ -1,6 +1,8 @@
 {
   "versionFiles": [],
-  "workflows": "package",
   "repository": "n8watkins/mailroom",
-  "visibility": "public"
+  "visibility": "public",
+  "level": "release",
+  "branchRules": false,
+  "squashOnly": true
 }
