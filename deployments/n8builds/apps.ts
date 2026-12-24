@@ -24,10 +24,13 @@ export const APPS = {
     caps: { day: 100, month: 300, recipientDay: 10 },
   },
   // announce: project announcements to confirmed waitlist people (n8builds-admin Announcements page).
+  // Contact messages, free site claims, card replies and draft notices all reach
+  // one address (the owner's), so recipientDay has room for a busy day of the
+  // site's own limits (50 contact and 50 card messages).
   "n8builds-web": {
     senders: ["contact@n8builds.dev"],
     kinds: ["contact-notice", "contact-reply", "quote-notice", "quote-reply", "waitlist", "announce"],
-    caps: { day: 60, month: 200, recipientDay: 30 },
+    caps: { day: 120, month: 350, recipientDay: 100 },
   },
   nettrailers: {
     senders: ["nettrailers@n8builds.dev"],
@@ -71,15 +74,8 @@ export const APPS = {
     senders: [],
     kinds: ["signin", "account", "tenant"],
     priority: ["signin"],
-    // Lowered to make room for Tend and n8builds-news; restore at Hosted launch.
+    // Lowered to make room for Tend and the newsletters; restore at Hosted launch.
     caps: { day: 100, month: 100, recipientDay: 40 },
-  },
-  // The n8builds.dev blog newsletter (n8builds-web): a confirm-your-address email
-  // and a weekly digest, sent only in weeks with a post.
-  "n8builds-news": {
-    senders: ["news@n8builds.dev"],
-    kinds: ["confirm", "digest"],
-    caps: { day: 40, month: 150, recipientDay: 3 },
   },
   // The PortfolioRank blog newsletter (n8watkins/portfolio-rank, lib/newsletter):
   // a confirm-your-address email, then one email per published post (at most
