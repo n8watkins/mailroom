@@ -231,11 +231,12 @@ mailroom counts them anyway: it can't tell whether an address is still verified,
 mailroom emails you as the all-app caps fill up: at 70, 85, 95 and 100% of `GLOBAL_MONTH_CAP`, and when `GLOBAL_DAY_CAP` is reached.
 A refusal by a global cap counts as reaching it, even while the sign-in reserve is left.
 Each alert says which cap, how much is used, the top apps in that period and a link to `ADMIN_URL`, and goes out once: monthly thresholds once per 32-day window, the daily cap once per UTC day.
-The admin shows "Needs attention" from the first threshold, 70% (`usage().globalMonth.attention`, with the thresholds reached in `alerts`).
+An app that sends sign-in links (it has a `priority` kind) also gets alerts for its own caps, because a full one locks people out of it: when its `day` is used up, and at 80 and 100% of its `month`.
+The admin shows "Needs attention" from the first all-app threshold, 70% (`usage().globalMonth.attention`, with the thresholds reached in `alerts`).
 
 - `ALERT_TO` is your address. Set it as a secret (`npx wrangler secret put ALERT_TO -c <config>`) so it stays out of the repository, and make it a verified Email Routing destination address so alerts are free. While it's unset, thresholds are still recorded for the admin, but nobody is emailed.
 - `ALERT_FROM` is the sender, on a domain you send from; add it to the `send_email` binding's `allowed_sender_addresses`, and give it to no app.
-- Alerts never pass through the global caps, so a full cap can't block the alert about it. Their own limits, 10 a day and 40 in any 32 days, keep a bug from looping, and they're recorded in `sends` as app `mailroom`, kind `alert`.
+- Alerts never pass through the global caps, so a full cap can't block the alert about it. Their own limits, 10 a day and 40 in any 32 days (8 and 30 of those for alerts about one app), keep a bug from looping, and they're recorded in `sends` as app `mailroom`, kind `alert`.
 
 A send that fails gives its units back.
 A refused send returns a `cap_*` code and says whether retrying later can help.
