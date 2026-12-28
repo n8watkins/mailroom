@@ -1,5 +1,5 @@
 import { APPS, matchesSender, type AppConfig } from "./apps";
-import { checkCapAlerts } from "./alerts";
+import { checkAppCapAlerts, checkCapAlerts } from "./alerts";
 import { dayWindow, globalMonthWindow, monthCaps, monthWindow, release, reserve, type CapRule } from "./caps";
 
 export { monthCaps } from "./caps";
@@ -211,6 +211,7 @@ async function sendOnce(appId: string | undefined, req: SendRequest, deps: SendD
   if (refused) {
     await markFailed(db, rowId, refused, now);
     if (refused === "cap_global_month" || refused === "cap_global_day") await checkCapAlerts(env, now, refused);
+    if (refused === "cap_app_month" || refused === "cap_app_day") await checkAppCapAlerts(env, now, appId, app, settings.dayCap ?? app.caps.day, refused);
     return fail(refused as SendErrorCode, capMessage(refused), true);
   }
 
@@ -247,6 +248,7 @@ async function sendOnce(appId: string | undefined, req: SendRequest, deps: SendD
   }
   console.log(JSON.stringify({ event: "sent", app: appId, kind: req.kind }));
   await checkCapAlerts(env, now);
+  await checkAppCapAlerts(env, now, appId, app, settings.dayCap ?? app.caps.day);
   return { ok: true, messageId };
 }
 

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { auditLog, recentSends, sendTestAlert } from "../src/admin";
-import { ALERT_DAY_LIMIT, checkCapAlerts } from "../src/alerts";
+import { ALERT_DAY_LIMIT, APP_ALERT_DAY_LIMIT, checkAppCapAlerts, checkCapAlerts } from "../src/alerts";
 import { usageReport } from "../src/index";
 import { sendFor } from "../src/send";
 import { fakeEmail, resetDb, testEnv, TEST_APPS } from "./helpers";
@@ -150,5 +150,74 @@ describe("cap alerts", () => {
     await checkCapAlerts(e, NOW);
     expect(email.sent).toHaveLength(0);
     expect((await usageReport(e, NOW)).globalMonth).toMatchObject({ attention: true, attentionSince: NOW, alerts: [70, 85, 95, 100].map((threshold) => ({ threshold, at: NOW })) });
+  });
+});
+
+describe("alerts for one app's own caps", () => {
+  beforeEach(resetDb);
+  const DAY = 24 * 3600_000;
+  // alpha sends sign-in links: 3 a day, 5 a month.
+
+  it("emails the owner once when an app's sign-in links run out for the day, again the next day", async () => {
+    const { send, alerts } = setup();
+    await send("alpha", signin("a@example.net"));
+    await send("alpha", signin("b@example.net"));
+    expect(alerts()).toHaveLength(0);
+    expect(await send("alpha", signin("c@example.net"))).toMatchObject({ ok: true });
+    expect(alerts().map((m) => m.subject)).toEqual(["mailroom: alpha reached its daily cap (3 of 3)"]);
+    expect(alerts()[0]!.text).toContain("people can't sign in to it by email");
+    for (let i = 0; i < 5; i++) expect(await send("alpha", signin(`d${i}@example.net`))).toMatchObject({ code: "cap_app_day" });
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("warns at 80% of the app's month and when it's used up, once each a month", async () => {
+    const { send, alerts } = setup();
+    for (let i = 0; i < 3; i++) await send("alpha", signin(`a${i}@example.net`));
+    await send("alpha", signin("b1@example.net"), NOW + DAY); // 4 of 5
+    await send("alpha", signin("b2@example.net"), NOW + DAY); // 5 of 5
+    expect(await send("alpha", signin("b3@example.net"), NOW + DAY)).toMatchObject({ code: "cap_app_month" });
+    expect(await send("alpha", signin("b4@example.net"), NOW + 2 * DAY)).toMatchObject({ code: "cap_app_month" });
+    expect(alerts().map((m) => m.subject)).toEqual([
+      "mailroom: alpha reached its daily cap (3 of 3)",
+      "mailroom: alpha at 80% of its monthly cap (4 of 5)",
+      "mailroom: alpha reached its monthly cap (5 of 5)",
+    ]);
+    expect(alerts()[2]!.text).toContain("until 2026-12-01 (UTC)");
+    await send("alpha", signin("c@example.net"), Date.UTC(2026, 11, 1));
+    expect(alerts()).toHaveLength(3); // A new month starts from zero.
+  });
+
+  it("uses the owner's daily override, and says nothing when that is 0", async () => {
+    const { send, alerts } = setup();
+    const override = (cap: number) =>
+      env.DB.prepare("INSERT INTO app_settings (app, day_cap, updated_at, updated_by) VALUES ('alpha', ?, ?, 'owner') ON CONFLICT (app) DO UPDATE SET day_cap = excluded.day_cap").bind(cap, NOW).run();
+    await override(0);
+    expect(await send("alpha", signin("a@example.net"))).toMatchObject({ code: "cap_app_day" });
+    expect(alerts()).toHaveLength(0);
+    await override(1);
+    expect(await send("alpha", signin("a@example.net"))).toMatchObject({ ok: true });
+    expect(alerts().map((m) => m.subject)).toEqual(["mailroom: alpha reached its daily cap (1 of 1)"]);
+  });
+
+  it("stays quiet for apps without sign-in links and for one address at its own limit", async () => {
+    const { e, send, alerts } = setup();
+    await checkAppCapAlerts(e, NOW, "beta", TEST_APPS.beta!, 100, "cap_app_day");
+    await send("alpha", signin("a@example.net"));
+    await send("alpha", signin("a@example.net"));
+    expect(await send("alpha", signin("a@example.net"))).toMatchObject({ code: "cap_recipient" });
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it("leaves room for the all-app alerts, and tries again after a failed one", async () => {
+    const { e, email, alerts } = setup({ GLOBAL_MONTH_CAP: "10", PRIORITY_MONTH_RESERVE: "0" });
+    email.failNext = { code: "E_INTERNAL_SERVER_ERROR", message: "down" };
+    await checkAppCapAlerts(e, NOW, "app0", TEST_APPS.alpha!, 3, "cap_app_day");
+    expect(alerts()).toHaveLength(0);
+    for (let i = 0; i < 20; i++) await checkAppCapAlerts(e, NOW, `app${i}`, TEST_APPS.alpha!, 3, "cap_app_day");
+    expect(alerts().length).toBeLessThanOrEqual(APP_ALERT_DAY_LIMIT);
+    expect(alerts().length).toBeGreaterThan(5);
+    const before = alerts().length;
+    await checkCapAlerts(e, NOW, "cap_global_month");
+    expect(alerts()).toHaveLength(before + 1);
   });
 });
